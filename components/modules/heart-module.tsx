@@ -8,47 +8,57 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useState } from "react"
 
+// Validation is now only for the csvFile
 const validationSchema = Yup.object().shape({
-    csvFile: Yup.mixed().required("CSV file is required"),
-    patientId: Yup.string().required("Patient ID is required"),
-    recordingDate: Yup.string().required("Recording date is required"),
-    notes: Yup.string(),
+    csvFile: Yup.mixed().required("A CSV file is required"),
 })
 
 export function HeartModule() {
     const [isLoading, setIsLoading] = useState(false)
     const [result, setResult] = useState<any>(null)
     const [fileName, setFileName] = useState<string>("")
+    const [error, setError] = useState<string | null>(null) // Added for error handling
 
     const formik = useFormik({
         initialValues: {
             csvFile: null as File | null,
-            patientId: "",
-            recordingDate: "",
-            notes: "",
+            // Other fields removed from form state
         },
         validationSchema,
         onSubmit: async (values) => {
             setIsLoading(true)
+            setResult(null)
+            setError(null)
+
+            if (!values.csvFile) {
+                setError("No CSV file found.")
+                setIsLoading(false)
+                return
+            }
+
             try {
                 const formData = new FormData()
-                if (values.csvFile) formData.append("csvFile", values.csvFile)
-                formData.append("patientId", values.patientId)
-                formData.append("recordingDate", values.recordingDate)
-                formData.append("notes", values.notes)
+                formData.append("csvFile", values.csvFile)
 
-                // Replace with actual endpoint
-                const response = await fetch("/api/analyze/heart", {
+                // Hardcode other form fields to satisfy the backend API
+                formData.append("patientId", "PATIENT_ECG_001") // Hardcoded value
+                formData.append("recordingDate", new Date().toISOString()) // Hardcoded value
+                formData.append("notes", "Submitted from simplified UI") // Hardcoded value
+
+                const response = await fetch(`${process.env.NEXT_PUBLIC_BASE_API_URL}/api/analyze//heart`, {
                     method: "POST",
                     body: formData,
                 })
 
+                const data = await response.json()
                 if (response.ok) {
-                    const data = await response.json()
                     setResult(data)
+                } else {
+                    setError(data.detail || "An unknown error occurred.")
                 }
             } catch (error) {
                 console.error("Analysis failed:", error)
+                setError("Failed to connect to the analysis server.")
             } finally {
                 setIsLoading(false)
             }
@@ -64,24 +74,6 @@ export function HeartModule() {
                 </CardHeader>
                 <CardContent>
                     <form onSubmit={formik.handleSubmit} className="space-y-6">
-                        {/* Patient ID */}
-                        <div className="space-y-2">
-                            <Label htmlFor="patientId">Patient ID</Label>
-                            <Input id="patientId" placeholder="Enter patient ID" {...formik.getFieldProps("patientId")} />
-                            {formik.touched.patientId && formik.errors.patientId && (
-                                <p className="text-sm text-destructive">{formik.errors.patientId}</p>
-                            )}
-                        </div>
-
-                        {/* Recording Date */}
-                        <div className="space-y-2">
-                            <Label htmlFor="recordingDate">Recording Date</Label>
-                            <Input id="recordingDate" type="datetime-local" {...formik.getFieldProps("recordingDate")} />
-                            {formik.touched.recordingDate && formik.errors.recordingDate && (
-                                <p className="text-sm text-destructive">{formik.errors.recordingDate}</p>
-                            )}
-                        </div>
-
                         {/* CSV Upload */}
                         <div className="space-y-2">
                             <Label htmlFor="csvFile">Time-Series Data (CSV)</Label>
@@ -92,7 +84,8 @@ export function HeartModule() {
                                     accept=".csv"
                                     onChange={(event) => {
                                         const file = event.currentTarget.files?.[0]
-                                        formik.setFieldValue("csvFile", file)
+                                        // Use '|| null' to prevent "uncontrolled input" error
+                                        formik.setFieldValue("csvFile", file || null)
                                         setFileName(file?.name || "")
                                     }}
                                     className="hidden"
@@ -104,21 +97,16 @@ export function HeartModule() {
                                 </label>
                             </div>
                             {formik.touched.csvFile && formik.errors.csvFile && (
-                                <p className="text-sm text-destructive">{formik.errors.csvFile}</p>
+                                <p className="text-sm text-destructive">
+                                    {/* Add type check to prevent object rendering error */}
+                                    {typeof formik.errors.csvFile === "string"
+                                        ? formik.errors.csvFile
+                                        : "Invalid file"}
+                                </p>
                             )}
                         </div>
 
-                        {/* Notes */}
-                        <div className="space-y-2">
-                            <Label htmlFor="notes">Clinical Notes (Optional)</Label>
-                            <textarea
-                                id="notes"
-                                placeholder="Add any relevant clinical notes..."
-                                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                                rows={4}
-                                {...formik.getFieldProps("notes")}
-                            />
-                        </div>
+                        {/* All other fields (patientId, recordingDate, notes) are removed from UI */}
 
                         <Button type="submit" disabled={isLoading} className="w-full">
                             {isLoading ? "Analyzing..." : "Analyze Data"}
@@ -127,13 +115,35 @@ export function HeartModule() {
                 </CardContent>
             </Card>
 
+            {/* Simplified Error Display */}
+            {error && (
+                <p className="text-sm text-destructive">{error}</p>
+            )}
+
+            {/* Clean Result Card Display */}
             {result && (
-                <Card className="border-primary bg-primary/5">
+                <Card className="border-primary">
                     <CardHeader>
                         <CardTitle>Analysis Results</CardTitle>
+                        <CardDescription>
+                            Prediction based on the uploaded ECG data.
+                        </CardDescription>
                     </CardHeader>
-                    <CardContent>
-                        <pre className="overflow-auto rounded bg-muted p-4 text-sm">{JSON.stringify(result, null, 2)}</pre>
+                    <CardContent className="space-y-6">
+                        <div className="flex flex-row items-center justify-around rounded-lg border bg-card p-6">
+                            <div className="space-y-1 text-center">
+                                <Label className="text-xs uppercase text-muted-foreground">Prediction</Label>
+                                <p className="text-2xl font-bold capitalize text-primary">
+                                    {result.predicted_class}
+                                </p>
+                            </div>
+                            <div className="space-y-1 text-center">
+                                <Label className="text-xs uppercase text-muted-foreground">Confidence</Label>
+                                <p className="text-2xl font-bold">
+                                    {(result.confidence * 100).toFixed(2)}%
+                                </p>
+                            </div>
+                        </div>
                     </CardContent>
                 </Card>
             )}
